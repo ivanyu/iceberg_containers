@@ -1,0 +1,36 @@
+[versions]
+junit-jupiter = "5.12.1"
+flink = "1.20.3"
+iceberg = "1.10.1"
+kafka-connector = "3.4.0-1.20"
+avro-confluent = "1.20.3"
+schema-registry-client = "7.6.0"
+kafka-avro-serializer = "7.6.0"
+hadoop = "3.4.0"
+
+[libraries]
+junit-jupiter = { module = "org.junit.jupiter:junit-jupiter", version.ref = "junit-jupiter" }
+
+# Flink dependencies
+flink-streaming-java = { module = "org.apache.flink:flink-streaming-java", version.ref = "flink" }
+flink-clients = { module = "org.apache.flink:flink-clients", version.ref = "flink" }
+flink-connector-kafka = { module = "org.apache.flink:flink-connector-kafka", version.ref = "kafka-connector" }
+flink-avro-confluent-registry = { module = "org.apache.flink:flink-avro-confluent-registry", version.ref = "avro-confluent" }
+flink-table-api-java = { module = "org.apache.flink:flink-table-api-java", version.ref = "flink" }
+flink-table-runtime = { module = "org.apache.flink:flink-table-runtime", version.ref = "flink" }
+
+# Iceberg dependencies
+iceberg-flink-runtime = { module = "org.apache.iceberg:iceberg-flink-runtime-1.20", version.ref = "iceberg" }
+iceberg-core = { module = "org.apache.iceberg:iceberg-core", version.ref = "iceberg" }
+iceberg-flink = { module = "org.apache.iceberg:iceberg-flink", version.ref = "iceberg" }
+iceberg-aws-bundle = { module = "org.apache.iceberg:iceberg-aws-bundle", version.ref = "iceberg" }
+
+# Schema Registry
+schema-registry-client = { module = "io.confluent:kafka-schema-registry-client", version.ref = "schema-registry-client" }
+kafka-avro-serializer = { module = "io.confluent:kafka-avro-serializer", version.ref = "kafka-avro-serializer" }
+
+# Hadoop
+hadoop-common = { module = "org.apache.hadoop:hadoop-common", version.ref = "hadoop" }
+
+# Avro
+avro = { module = "org.apache.avro:avro", version = "1.11.3" }

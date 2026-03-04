@@ -1,8 +1,9 @@
 #!/bin/bash
 
-echo "Starting Flink session cluster (JobManager + TaskManager)"
+echo "Starting Flink application mode cluster (JobManager + TaskManager)"
 
-"$FLINK_HOME/bin/jobmanager.sh" start-foreground &
+"$FLINK_HOME/bin/standalone-job.sh" start-foreground \
+  --job-classname org.example.DynamicIcebergSinkJob &
 JM_PID=$!
 
 "$FLINK_HOME/bin/taskmanager.sh" start-foreground &
