@@ -1,19 +1,26 @@
 package org.example;
 
 import org.apache.flink.api.common.eventtime.WatermarkStrategy;
-import org.apache.flink.api.common.typeinfo.PrimitiveArrayTypeInfo;
+import org.apache.flink.api.common.typeinfo.TypeInformation;
 import org.apache.flink.connector.kafka.source.KafkaSource;
 import org.apache.flink.connector.kafka.source.enumerator.initializer.OffsetsInitializer;
+import org.apache.flink.connector.kafka.source.reader.deserializer.KafkaRecordDeserializationSchema;
 import org.apache.flink.streaming.api.datastream.DataStream;
 import org.apache.flink.streaming.api.environment.StreamExecutionEnvironment;
+import org.apache.flink.util.Collector;
 import org.apache.hadoop.conf.Configuration;
 import org.apache.iceberg.flink.CatalogLoader;
 import org.apache.iceberg.flink.sink.dynamic.DynamicIcebergSink;
 import org.apache.iceberg.flink.sink.dynamic.DynamicRecord;
+import org.apache.kafka.clients.consumer.ConsumerRecord;
 
+import java.io.IOException;
+import java.util.Arrays;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Properties;
+import java.util.stream.Collectors;
 
 /**
  * Main Flink job that ingests Kafka Avro messages into Iceberg tables using the dynamic sink.
@@ -22,7 +29,7 @@ import java.util.Properties;
  * <ul>
  *   <li>{@code KAFKA_BOOTSTRAP_SERVERS} - Kafka bootstrap servers (required)</li>
  *   <li>{@code SCHEMA_REGISTRY_URL} - Schema Registry URL (required)</li>
- *   <li>{@code KAFKA_TOPIC} - Kafka topic to consume (required)</li>
+ *   <li>{@code KAFKA_TOPICS} - Comma-separated list of Kafka topics to consume (required)</li>
  *   <li>{@code KAFKA_SECURITY_PROTOCOL} - Security protocol (default: {@code PLAINTEXT})</li>
  *   <li>{@code KAFKA_CA_CERT} - CA certificate PEM content (for SSL)</li>
  *   <li>{@code KAFKA_ACCESS_CERT} - Client certificate PEM content (for SSL)</li>
@@ -42,7 +49,10 @@ public class DynamicIcebergSinkJob {
     public static void main(String[] args) throws Exception {
         final String kafkaBootstrapServers = requireEnv("KAFKA_BOOTSTRAP_SERVERS");
         final String schemaRegistryUrl = requireEnv("SCHEMA_REGISTRY_URL");
-        final String topicName = requireEnv("KAFKA_TOPIC");
+        final List<String> topics = Arrays.stream(requireEnv("KAFKA_TOPICS").split(","))
+            .map(String::trim)
+            .filter(s -> !s.isEmpty())
+            .collect(Collectors.toList());
         final String icebergRestUri = requireEnv("ICEBERG_REST_URI");
         final String icebergCredential = requireEnv("ICEBERG_CREDENTIAL");
         final String icebergWarehouse = requireEnv("ICEBERG_WAREHOUSE");
@@ -60,30 +70,36 @@ public class DynamicIcebergSinkJob {
         StreamExecutionEnvironment env = StreamExecutionEnvironment.getExecutionEnvironment();
         env.setParallelism(1);
         env.enableCheckpointing(60000);
+        env.getCheckpointConfig().setExternalizedCheckpointCleanup(
+            org.apache.flink.streaming.api.environment.CheckpointConfig
+                .ExternalizedCheckpointCleanup.RETAIN_ON_CANCELLATION);
 
-        org.apache.flink.api.common.serialization.DeserializationSchema<byte[]> byteDeserializer =
-            new org.apache.flink.api.common.serialization.DeserializationSchema<byte[]>() {
+        KafkaRecordDeserializationSchema<KafkaRecord> deserializer =
+            new KafkaRecordDeserializationSchema<KafkaRecord>() {
                 @Override
-                public byte[] deserialize(byte[] message) {
-                    return message;
+                public void deserialize(ConsumerRecord<byte[], byte[]> record,
+                                        Collector<KafkaRecord> out) throws IOException {
+                    out.collect(new KafkaRecord(
+                        record.topic(),
+                        record.key(),
+                        record.value(),
+                        record.headers(),
+                        record.partition(),
+                        record.offset()
+                    ));
                 }
 
                 @Override
-                public boolean isEndOfStream(byte[] nextElement) {
-                    return false;
-                }
-
-                @Override
-                public org.apache.flink.api.common.typeinfo.TypeInformation<byte[]> getProducedType() {
-                    return PrimitiveArrayTypeInfo.BYTE_PRIMITIVE_ARRAY_TYPE_INFO;
+                public TypeInformation<KafkaRecord> getProducedType() {
+                    return TypeInformation.of(KafkaRecord.class);
                 }
             };
 
-        var kafkaSourceBuilder = KafkaSource.<byte[]>builder()
+        var kafkaSourceBuilder = KafkaSource.<KafkaRecord>builder()
             .setBootstrapServers(kafkaBootstrapServers)
-            .setTopics(topicName)
+            .setTopics(topics)
             .setStartingOffsets(OffsetsInitializer.earliest())
-            .setValueOnlyDeserializer(byteDeserializer);
+            .setDeserializer(deserializer);
 
         if ("SSL".equalsIgnoreCase(securityProtocol)) {
             Properties sslProps = new Properties();
@@ -96,20 +112,13 @@ public class DynamicIcebergSinkJob {
             kafkaSourceBuilder.setProperties(sslProps);
         }
 
-        KafkaSource<byte[]> kafkaSource = kafkaSourceBuilder.build();
+        KafkaSource<KafkaRecord> kafkaSource = kafkaSourceBuilder.build();
 
         DataStream<KafkaRecord> kafkaRecords = env.fromSource(
             kafkaSource,
             WatermarkStrategy.noWatermarks(),
             "Kafka Source"
-        ).map(value -> new KafkaRecord(
-            topicName,
-            null,
-            value,
-            null,
-            0,
-            0L
-        ));
+        ).uid("kafka-source");
 
         Configuration hadoopConf = new Configuration();
         hadoopConf.set("fs.s3a.access.key", s3AccessKey);
@@ -153,7 +162,8 @@ public class DynamicIcebergSinkJob {
             })
             .catalogLoader(catalogLoader)
             .writeParallelism(1)
-            .append();
+            .append()
+            .uid("iceberg-dynamic-sink");
 
         env.execute("Dynamic Iceberg Sink Job");
     }

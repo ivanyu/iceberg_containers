@@ -12,6 +12,9 @@ RUN cd job && chmod +x gradlew && ./gradlew :lib:shadowJar --no-daemon
 
 FROM flink:1.20
 
+RUN mkdir -p /opt/flink/plugins/s3-fs-hadoop && \
+    cp /opt/flink/opt/flink-s3-fs-hadoop-*.jar /opt/flink/plugins/s3-fs-hadoop/
+
 EXPOSE 8081
 
 COPY start-cluster.sh /opt/start-cluster.sh
